@@ -1,5 +1,7 @@
 # AlphaOSINT MCP servers
 
+[![Listed in ToolIndex](https://toolindex.org/badges/toolindex.svg)](https://toolindex.org/)
+
 Remote MCP servers for jobs, travel, search, company data, academic papers and YouTube. They're listed in the [MCP Registry](https://registry.modelcontextprotocol.io) under `io.github.johnisanerd/*`, and each one runs a single Apify Actor maintained by AlphaOSINT (Apify developer `johnvc`).
 
 ## How they work
