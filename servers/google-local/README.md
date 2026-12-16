@@ -12,23 +12,26 @@ Returns the ranked local results Google shows for a search, with country, langua
 
 ## How it works
 
-The server runs on Apify's hosted MCP endpoint, so there is nothing to install or host. Its URL pins one Actor with `?tools=johnvc/google-local-api`, which gives your agent a single tool, `johnvc--google-local-api`, whose parameters are the Actor's typed input schema. The agent can call that tool directly without searching for an Actor first, and it can't start other Actors through this server. For general access to the whole Apify Store, use `https://mcp.apify.com` without the `tools` parameter.
+The server runs on Apify's hosted MCP endpoint, so there is nothing to install or host. Its URL pins one Actor with `?tools=johnvc/google-local-api`. The Actor is a multi-tenant Server Actor, so the endpoint gives your agent one tool, `johnvc--google-local-api`, that sends a single HTTP request to the Actor's server interface and returns the JSON response, usually within seconds. Each request handles one item and starts no run in your account. The agent can't start other Actors through this URL.
+
+To also run the Actor in batch, with many items per run and the full input listed below, use `https://mcp.apify.com/?tools=call-actor,johnvc/google-local-api`. It adds Apify's `call-actor` tool, which can start any Actor your Apify account allows. For general access to the whole Apify Store, use `https://mcp.apify.com` without the `tools` parameter.
 
 ## Pricing
 
-Each tool call runs the Apify Actor `johnvc/google-local-api` on your own Apify account and is billed there at the Actor's prices:
+Each request through `johnvc--google-local-api` is charged to your Apify account at the Actor's prices and starts no run. A batch run through `call-actor` runs the Actor `johnvc/google-local-api` on your account at the same prices:
 
 | Charge | Price (USD) | What it covers |
 |---|---|---|
 | Setup | $0.002 | One-time setup fee per Actor run. Covers instance provisioning, memory allocation, and search session initialization. |
 | Pages Processed | $0.02 | Fee per page of Google Local search results processed. Returns the local pack businesses with rating, reviews, address, phone, hours, GPS, place_id, and links for that page. |
 
-Free-plan rates as of 2026-11-19; paid Apify plans pay less per event. Apify also bills a token amount per run start and stored row ($0.00001, $0.00005). Current prices are on the Actor's page: https://apify.com/johnvc/google-local-api
+Free-plan rates as of 2026-12-16; paid Apify plans pay less per event. Batch runs also bill a token amount per run start and stored row ($0.00001, $0.00005). Current prices are on the Actor's page: https://apify.com/johnvc/google-local-api
 
 ## Endpoint
 
 - Transport: Streamable HTTP
-- URL: `https://mcp.apify.com/?tools=johnvc/google-local-api`
+- URL: `https://mcp.apify.com/?tools=johnvc/google-local-api` (the server tool only)
+- URL with batch runs: `https://mcp.apify.com/?tools=call-actor,johnvc/google-local-api`
 - Auth: Apify OAuth (opens on first use), or the header `Authorization: Bearer <APIFY_TOKEN>` (Apify Console → Settings → API & Integrations)
 
 ## Setup
@@ -81,19 +84,51 @@ claude mcp add --transport http google-local "https://mcp.apify.com/?tools=johnv
 }
 ```
 
+For batch runs, put the URL with batch runs in the same places.
+
 ## Tools
 
 | Tool | What it does |
 |---|---|
-| `johnvc--google-local-api` | Runs the Actor with the parameters below and returns the result rows. |
-| `get-actor-run` | Status of a run the tool started (for long runs). |
-| `get-dataset-items` | Pages through a run's full output when it is larger than the inline result. |
+| `johnvc--google-local-api` | Sends one HTTP request to the Actor's server interface (operations below) and returns the JSON response. Charged per event; starts no run. |
+
+With the URL with batch runs, Apify also adds:
+
+| Tool | What it does |
+|---|---|
+| `call-actor` | Runs the Actor (or another Actor) with an input such as the batch input below. |
+| `get-actor-run` | Status of a run started by `call-actor`. |
+| `get-dataset-items` | Reads a run's result rows. |
 | `get-key-value-store-record` | Reads a record a run stored. |
 | `abort-actor-run` | Stops a run. |
 
-Apify's endpoint adds the four helper tools whenever an Actor tool is loaded.
-
 ### Parameters of `johnvc--google-local-api`
+
+The tool takes `method`, `path`, and optionally `query` (query parameters by name) and `body` (a JSON body, POST only). The Actor documents these operations:
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/search` | One Google Local search |
+| `POST` | `/search` | One Google Local search, JSON body |
+| `GET` | `/` | What this server offers (free) |
+
+Query parameters of `GET /search`:
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `q` | string | yes | The Google Local search query. Examples: 'coffee', 'dentists near me', 'plumbers in Brooklyn', 'best pizza'. Combine with the 'location' field for city-level targeting. Any term valid in Google Local search is accepted.… |
+| `location` | string |  | City-level location (e.g., 'Austin, Texas, United States', 'London', 'Brooklyn, New York'). Optional but recommended. Cannot be combined with 'uule'. If both are omitted, results use the API's default origin. |
+| `uule` | string |  | Advanced: Google-encoded location string for precise geographic targeting. Use instead of 'location' for fine-grained control. Cannot be combined with 'location'. |
+| `google_domain` | string |  | Which Google domain to query (e.g., 'google.com', 'google.co.uk', 'google.fr', 'google.de'). Defaults to 'google.com'. Use the regional domain for localized result formatting. |
+| `gl` | string |  | Two-letter country code (ISO 3166-1 alpha-2, e.g., 'us', 'uk', 'fr', 'de', 'jp'). Localizes search results to that country. Defaults to 'us'. |
+| `hl` | string |  | Two-letter language code (ISO 639-1, e.g., 'en', 'es', 'fr', 'de', 'ja'). Sets the language for the interface and result content. Defaults to 'en'. |
+| `ludocid` | string |  | Advanced: Google customer identifier (CID) for a specific place. When provided, narrows results around that single business. |
+| `tbs` | string |  | Advanced: Google search filter string for criteria not exposed elsewhere. See Google's filter documentation for valid syntax. |
+| `device` | string |  | Which device to emulate. Affects results-per-page count (desktop returns about 20 per page, mobile about 10) and result formatting. Defaults to 'desktop'. |
+| `max_pages` | integer |  | Pages of results to return (about 20 businesses each on desktop, 10 on mobile), 1 to 3 over HTTP. Default 1. Each returned page is billed. For more pages, or 0 (all pages), start a normal Actor run. |
+
+
+### Batch input (for `call-actor`)
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -114,17 +149,32 @@ Ask the agent in plain language, or call `johnvc--google-local-api` with argumen
 
 ```json
 {
-  "q": "coffee",
-  "location": "Austin, Texas, United States",
-  "google_domain": "google.com",
-  "gl": "us",
-  "hl": "en"
+  "method": "GET",
+  "path": "/search",
+  "query": {
+    "q": "coffee"
+  }
+}
+```
+
+A batch run through `call-actor` takes the Actor and its input:
+
+```json
+{
+  "actor": "johnvc/google-local-api",
+  "input": {
+    "q": "coffee",
+    "location": "Austin, Texas, United States",
+    "google_domain": "google.com",
+    "gl": "us",
+    "hl": "en"
+  }
 }
 ```
 
 ### Output
 
-JSON rows with these fields:
+The server tool's JSON response carries result rows with these fields (batch runs write the same rows):
 
 | Field | Type | Description |
 |---|---|---|
